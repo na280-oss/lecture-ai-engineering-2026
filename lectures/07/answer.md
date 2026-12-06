@@ -74,22 +74,35 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
+- どこまで進んだか：基礎
 - やったこと：
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-  - 動作（Lambda `simplechat-chat` の CloudWatch Logs で確認）：
+  - 動作：
     - 時刻：2026-12-06 18:40:54〜18:40:56（UTC）／2026-12-07 03:40:54〜03:40:56（JST）
-    - 使ったモデル：`us.amazon.nova-lite-v1:0`（ログの `Using model:` の行。環境変数 `MODEL_ID` と同じ）
-    - トークン数：入力 5／出力 134／合計 139（`stopReason: end_turn` で、途中で切れずに最後まで生成された）
-    - 実行時間：Duration 3728.59 ms（課金対象は 4096 ms）。コールドスタートだったため、Init Duration 366.99 ms が別にかかった。`Using model` から `Bedrock response` までの約 1.7 秒が Bedrock の応答待ち
-    - メモリ：割り当て 128 MB のうち、最大 90 MB を使用
+    - 使ったモデル：`us.amazon.nova-lite-v1:0`
+    - トークン数：入力 5／出力 134／合計 139
+    - 実行時間：Duration 3728.59 ms（課金対象は 4096 ms）
   - 公開範囲：
-    - 画面の URL（CloudFront）：URL を知っていれば誰でも開ける（地域の制限なし、HTTP は HTTPS へリダイレクト）。開けるのはログイン画面と画面ファイル（HTML・JS）だけ。S3 バケットはパブリックアクセスをブロックしていて、CloudFront 経由（OAC）でしか読めない
-    - API（API Gateway の `POST /chat`）：エンドポイントは公開されているが、Cognito のトークン（`Authorization` ヘッダー）がないと API Gateway が 401 を返し、Lambda は呼ばれない（ログにも出ない）。認証なしで通るのは CORS のプリフライト（`OPTIONS`）だけ
+    - 画面の URL（CloudFront）：URL を知っていれば誰でも開ける。開けるのはログイン画面と画面ファイル（HTML・JS）だけ。
+    - API（API Gateway の `POST /chat`）：エンドポイントは公開されているが、Cognito のトークン（`Authorization` ヘッダー）がないと API Gateway が 401 を返し、Lambda は呼ばれない（ログにも出ない）。
     - サインアップ：誰もできない（`allow_admin_create_user_only = true`）。画面に Create Account のタブはなく、ユーザーは Terraform が `allowed_emails` のアドレスだけを作る。チャットを使えるのは、そのアドレスで招待メールの仮パスワードからログインした人だけ
-    - ログインしないとできないこと：チャットの送信（Bedrock の呼び出し）全部。ログイン失敗時に「ユーザーがいない」とは返さない設定（`prevent_user_existence_errors`）なので、登録済みのアドレスを外から調べることもできない
+    - ログインしないとできないこと：チャットの送信（Bedrock の呼び出し）全部。ログイン失敗時に「ユーザーがいない」とは返さない設定
+  - 構成：
+    - 画面の配信（CloudFront）：`aws_cloudfront_distribution.website`、`aws_cloudfront_origin_access_control.website`
+    - 画面ファイルの保存（S3）：`aws_s3_bucket.website`、`aws_s3_bucket_policy.website`、`aws_s3_bucket_public_access_block.website`、`aws_s3_bucket_cors_configuration.website`、`aws_s3_object.index_html`、`aws_s3_object.config_js`、`aws_s3_object.frontend[...]`（CSS・JS の 2 個）
+    - 利用者の認証（Cognito）：`aws_cognito_user_pool.chatbot`、`aws_cognito_user_pool_client.chatbot`、`aws_cognito_user.allowed[0]`
+    - API の入口（API Gateway）：`aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_resource.chat`、`aws_api_gateway_method.chat_post`、`aws_api_gateway_integration.chat_post`、`aws_api_gateway_authorizer.cognito`、`aws_api_gateway_deployment.chatbot`、`aws_api_gateway_stage.prod`、CORS 用の `aws_api_gateway_method.options` / `integration.options` / `method_response.options` / `integration_response.options`（各 chat・root の 2 個）、`aws_api_gateway_gateway_response.cors`（4XX・5XX の 2 個）
+    - アプリの処理（Lambda）：`aws_lambda_function.chat`、`aws_lambda_permission.api_gateway`（API Gateway からの呼び出しを許可）、`aws_iam_role.chat_lambda`
+    - 回答の生成（Bedrock）：Bedrock 自体はリソースを作らず、Lambda のロールに付けた `aws_iam_role_policy.chat_lambda_bedrock`（呼び出す権限）と、Lambda の環境変数 `MODEL_ID` で指定
+    - ログ（CloudWatch Logs）：`aws_cloudwatch_log_group.chat_lambda`、`aws_iam_role_policy_attachment.chat_lambda_basic`（ログを書く権限）
+  - 月額試算：
+    - 質問数：20,000 回／月(利用者 100 人 × 1 日 10 回 × 20 日)
+    - 1回あたりのトークン数：入力 5／出力 134
+    - 単価：入力 $0.00006／1K トークン、出力 $0.00024／1K トークン
+    - 1回あたり：5 × 0.00006 / 1000 ＋ 134 × 0.00024 / 1000 = $0.0000003 ＋ $0.00003216 = $0.00003246
+    - 推論の月額：20,000 × $0.00003246 = **約 $0.65／月**
 
-- AI ツールを使った箇所と、自分で確かめた範囲：
+- AI ツールを使った箇所と、自分で確かめた範囲：動作は自分で。あとはAIツールを使用しました。
 - 気づき・疑問：
 
 ### 実装 の記録
