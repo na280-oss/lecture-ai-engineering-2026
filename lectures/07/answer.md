@@ -59,7 +59,7 @@
 
 - STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
 - STEP 4 の `cloudfront_distribution_id`：E27GIS1CYS0HY5
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：Error: No valid credential sources found
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：HTTP/2 401
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
@@ -77,6 +77,18 @@
 - どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
 - やったこと：
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
+  - 動作（Lambda `simplechat-chat` の CloudWatch Logs で確認）：
+    - 時刻：2026-12-06 18:40:54〜18:40:56（UTC）／2026-12-07 03:40:54〜03:40:56（JST）
+    - 使ったモデル：`us.amazon.nova-lite-v1:0`（ログの `Using model:` の行。環境変数 `MODEL_ID` と同じ）
+    - トークン数：入力 5／出力 134／合計 139（`stopReason: end_turn` で、途中で切れずに最後まで生成された）
+    - 実行時間：Duration 3728.59 ms（課金対象は 4096 ms）。コールドスタートだったため、Init Duration 366.99 ms が別にかかった。`Using model` から `Bedrock response` までの約 1.7 秒が Bedrock の応答待ち
+    - メモリ：割り当て 128 MB のうち、最大 90 MB を使用
+  - 公開範囲：
+    - 画面の URL（CloudFront）：URL を知っていれば誰でも開ける（地域の制限なし、HTTP は HTTPS へリダイレクト）。開けるのはログイン画面と画面ファイル（HTML・JS）だけ。S3 バケットはパブリックアクセスをブロックしていて、CloudFront 経由（OAC）でしか読めない
+    - API（API Gateway の `POST /chat`）：エンドポイントは公開されているが、Cognito のトークン（`Authorization` ヘッダー）がないと API Gateway が 401 を返し、Lambda は呼ばれない（ログにも出ない）。認証なしで通るのは CORS のプリフライト（`OPTIONS`）だけ
+    - サインアップ：誰もできない（`allow_admin_create_user_only = true`）。画面に Create Account のタブはなく、ユーザーは Terraform が `allowed_emails` のアドレスだけを作る。チャットを使えるのは、そのアドレスで招待メールの仮パスワードからログインした人だけ
+    - ログインしないとできないこと：チャットの送信（Bedrock の呼び出し）全部。ログイン失敗時に「ユーザーがいない」とは返さない設定（`prevent_user_existence_errors`）なので、登録済みのアドレスを外から調べることもできない
+
 - AI ツールを使った箇所と、自分で確かめた範囲：
 - 気づき・疑問：
 
